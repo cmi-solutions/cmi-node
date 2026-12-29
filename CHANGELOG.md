@@ -5,6 +5,28 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- **Payment links** in the API kit: `CMIApiClient.createPaymentLink()` asks CMI for a
+  single-use or multiple-use link the customer pays on CMI's page, and returns its URL,
+  token and expiry date. The amount is always fixed (`PAYMENTLINKAMOUNT_EDITABLE=false`);
+  a multiple-use link never sends an `OrderId`; `okUrl`, `failUrl` and `callbackUrl` are
+  optional (without `callbackUrl`, CMI calls the address set on the store). The fields
+  are checked as in the Standard kit (amount digits only and greater than 0). CMI's answer
+  is checked: the link must be on the API URL's host, match the token and the requested
+  type, or `CMIApiError` (`INVALID_RESPONSE`) is thrown. The password and the link token
+  never appear in the logs.
+- Optional `accountType` (`'inshore'` or `'offshore'`) for `CMIApiClient`, with the
+  Standard kit's currency rule for payment links and partial refunds: MAD only for
+  inshore, any currency but MAD (and `currency` required) for offshore. Not set: no
+  rule, as before.
+
+### Changed
+- The account type list (`SUPPORTED_ACCOUNT_TYPES`, `isSupportedAccountType`,
+  `AccountTypeValue`) moved to `src/shared`, shared by both kits. Every export and
+  import path stays the same.
+
 ## [2.1.0] - 2026-11-16
 
 ### Changed

@@ -18,7 +18,7 @@ framework adapters for Express, NestJS, Next.js, Fastify and Hono.
 - [Installation](#installation)
 - [Kits](#kits)
 - [Standard kit: payment page](#standard-kit-payment-page)
-- [API kit: capture, refund, void, order status](#api-kit-capture-refund-void-order-status)
+- [API kit: capture, refund, void, order status, payment links](#api-kit-capture-refund-void-order-status-payment-links)
 - [Logger](#logger)
 - [Security](#security)
 - [Troubleshooting](#troubleshooting)
@@ -49,7 +49,7 @@ yarn add cmi-node
 | Kit | What it does | Import from |
 |---|---|---|
 | **Standard kit** | Redirects the customer to CMI's payment page with a signed form, then verifies CMI's callback | `cmi-node/standard` |
-| **API kit** | Back-office operations through CMI's XML API: capture, refund, void, order status and history | `cmi-node/api` |
+| **API kit** | Back-office operations through CMI's XML API: capture, refund, void, order status and history, payment links | `cmi-node/api` |
 | **Tokenization kit** | Payments with a registered card | coming soon |
 
 `cmi-node` re-exports every kit, so `import { CMIPaymentGateway, CMIApiClient } from 'cmi-node'` works too.
@@ -238,7 +238,7 @@ Other fields are passed to CMI as they are, and field names are case-insensitive
 
 ---
 
-## API kit: capture, refund, void, order status
+## API kit: capture, refund, void, order status, payment links
 
 `CMIApiClient` calls CMI's XML API from your server, after the payment page:
 
@@ -249,6 +249,7 @@ Other fields are passed to CMI as they are, and field names are case-insensitive
 | `void({ orderId })` | Void | Cancel a pre-authorization, capture, sale or refund |
 | `orderStatus(orderId)` | ORDERSTATUS | Check an order, e.g. when CMI's callback never arrived |
 | `orderHistory(orderId)` | ORDERHISTORY | List every transaction of an order |
+| `createPaymentLink(request)` | PreAuth with a payment link | Create a link the customer pays on CMI's page ([below](#payment-links)) |
 
 It uses an **API user** (name and password created for API access in CMI's back office) and the API URL, both given by CMI, not the `storeKey`.
 
@@ -261,6 +262,7 @@ const api = new CMIApiClient({
   username: process.env.CMI_API_USER!,
   password: process.env.CMI_API_PASSWORD!,   // secret: server only
   timeoutMs: 30_000,                         // optional, for the whole call
+  accountType: 'inshore',                    // optional: 'inshore' or 'offshore'
 });
 
 // confirmationMode 'manual' leaves payments pre-authorized: capture when you ship
@@ -291,6 +293,56 @@ if (status.found && status.transaction?.shipmentPossible) {
 **Errors.** `CMIApiError` means no usable answer came back: `code` is `TIMEOUT`, `NETWORK`, `HTTP_STATUS` or `INVALID_RESPONSE`. The client never retries by itself. Wrong settings (an `http://` URL, a missing or too long value, a control character in the credentials, a currency without an amount) throw a plain `Error` before anything is sent.
 
 > **After any `CMIApiError` on a capture, refund or void, check before retrying.** The request may have reached CMI even though the answer was lost. Call `orderStatus()` (or `orderHistory()` for refunds) first, or the money may move twice.
+
+**Account type and currency.** `accountType` is optional and works as in the Standard kit. It applies to payment links and partial refunds, and is checked before anything is sent:
+
+| `accountType` | Currency accepted | Default currency |
+|---|---|---|
+| `'inshore'` | MAD only | MAD (`504`) |
+| `'offshore'` | Any supported currency except MAD | none: `currency` is required |
+| not set | Any supported currency; CMI refuses one the store doesn't accept | MAD (`504`) |
+
+Captures, voids and full refunds send no currency: CMI always uses the order's own. A partial refund in a currency other than the order's is refused by CMI (`errorCode` `CORE-2119`).
+
+### Payment links
+
+`createPaymentLink()` asks CMI for a link to send to the customer (by e-mail, SMS, WhatsApp...). The customer pays on CMI's own page. It uses the same API user as the other methods.
+
+```ts
+// Single-use link: one order, one payment
+const link = await api.createPaymentLink({
+  type: 'single',
+  orderId: 'INV-2026-0042',
+  amount: '350.00',
+  customer: { name: 'Mohammed Alami', email: 'client@example.ma', phone: '0600000000' },
+  items: [{ description: 'Annual subscription', price: '350.00' }],   // optional
+  expiresIn: { value: 7, unit: 'days' },                              // optional
+  language: 'fr',                                                     // optional
+  okUrl: 'https://shop.ma/payment/success',                           // optional
+  failUrl: 'https://shop.ma/payment/fail',                            // optional
+});
+
+if (link.created) {
+  sendToCustomer(link.url);          // link.token, link.expiresAt are given too
+} else {
+  console.warn('Link refused:', link.procReturnCode, link.message);
+}
+
+// Multiple-use link: the same link can be paid several times (no order ID)
+await api.createPaymentLink({ type: 'multiple', amount: 100 });
+```
+
+| Rule | Why |
+|---|---|
+| The amount is always fixed | `PAYMENTLINKAMOUNT_EDITABLE=false` is always sent; `amountEditable` or `editable.amount` is refused. |
+| A multiple-use link never sends an `OrderId` | One given for it is ignored, as CMI creates one per payment. |
+| `editable` (`name`, `email`, `phone`, `address`, `itemId`, `itemDescription`) | Lets the customer change those fields on CMI's page. Off by default. |
+| The fields are checked as in the Standard kit | Amount: digits only, greater than 0, rounded to the cent. Lengths, e-mail (lowercased), phone, language (`"fr"`, `"EN"`, `"French"`...), currency and `accountType`. A field given but empty is refused, and `< > ' "` are removed from free text. |
+| CMI's answer is checked | The link must point to the API URL's own host, carry the same token as the answer, and be of the requested type. Otherwise `CMIApiError` (`INVALID_RESPONSE`) is thrown and no link is returned. |
+
+**Payment result.** By default CMI calls the callback address set on your store. You can send another with `callbackUrl` (https, plain http only for localhost). When you do, **checking what CMI posts there is your responsibility**: verify CMI's hash with your storeKey (the Standard kit's callback handler does it), compare the amount and the order with your own records, answer CMI as it expects, and process each payment only once.
+
+A single-use link is a pre-authorization: capture it in the callback (`ACTION=POSTAUTH`) or later with `postAuth()`. `orderStatus(orderId)` tells you whether it was paid. CMI offers no way to cancel a link: it expires.
 
 ---
 

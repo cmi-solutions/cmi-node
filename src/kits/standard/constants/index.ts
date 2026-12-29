@@ -4,4 +4,4 @@ export * from './storeTypes';
 export * from './tranTypes';
 export * from './confirmationModes';
 export * from './fields';
-export * from './accountType';
+export * from '@shared/constants/accountType';
