@@ -1,11 +1,25 @@
 // Public types of the API kit (CMI's back-office XML API, CC5).
 import type { CC5TransportConfig } from '@shared/cc5';
+import type { Language } from '@shared/constants/languages';
+import type { AccountTypeValue } from '@shared/constants/accountType';
 
 /**
  * Settings of a {@link CMIApiClient}: the API URL, the merchant's ClientId and the
- * API user (`username`, `password`), plus an optional `timeoutMs` and `fetch`.
+ * API user (`username`, `password`), plus an optional `timeoutMs`, `fetch` and `accountType`.
  */
-export type CMIApiConfig = CC5TransportConfig;
+export interface CMIApiConfig extends CC5TransportConfig {
+  /**
+   * The store's account type, as in the Standard kit (case-insensitive). It sets which
+   * currency payment links and partial refunds may use, checked before calling CMI:
+   * - `'inshore'`: MAD only (the default currency is "504");
+   * - `'offshore'`: any supported currency except MAD, and `currency` must be given.
+   *
+   * Left out (or null / "", as in the Standard kit): no currency rule, any supported currency is sent (default "504") and CMI
+   * refuses one the store does not accept. Not defaulted to 'inshore', so clients created
+   * before this setting existed keep working unchanged.
+   */
+  accountType?: AccountTypeValue;
+}
 
 /** What every CMI API answer carries. */
 export interface CMIApiResponse {
@@ -138,11 +152,140 @@ export interface CMIRefundRequest {
   orderId: string;
   /** Amount to refund. Leave it out to refund the whole order. Several partial refunds are allowed. */
   amount?: number | string;
-  /** Currency of the amount, numeric or alphabetic ("504" or "MAD"). Default "504". */
+  /**
+   * Currency of the amount, numeric or alphabetic ("504" or "MAD"). Default "504", except for
+   * an offshore account, where it is required. Must match `accountType` when it is set.
+   */
   currency?: string;
 }
 
 /** A cancellation (Void) of an order: a pre-authorization, capture, sale or refund. */
 export interface CMIVoidRequest {
   orderId: string;
+}
+
+// ---------------------------------------------------------------- payment links
+
+/** `single`: paid once, for one order. `multiple`: paid many times, by many customers, until it expires. */
+export type CMIPaymentLinkType = 'single' | 'multiple';
+
+/**
+ * Language of CMI's payment page: one of the Standard kit's languages, as a 2-letter code
+ * (e.g. "fr", "en", "ar"). A full name ("French") or upper case ("FR") is accepted too.
+ */
+export type CMIPaymentLinkLanguage = Language | (string & {});
+
+/** A postal address (`BillTo` / `ShipTo`). Every field is optional. */
+export interface CMIPaymentLinkAddress {
+  company?: string;
+  street1?: string;
+  street2?: string;
+  street3?: string;
+  city?: string;
+  /** Region or province. */
+  stateProv?: string;
+  postalCode?: string;
+  /** ISO 3166 numeric country code, e.g. "504" for Morocco. */
+  country?: string;
+  phone?: string;
+  fax?: string;
+}
+
+/** The customer the link is for (`Email` and `BillTo`). */
+export interface CMIPaymentLinkCustomer extends CMIPaymentLinkAddress {
+  /** Required for a single-use link. */
+  name?: string;
+  /** Required for a single-use link. */
+  email?: string;
+}
+
+/** One line of the order shown on the payment page (`OrderItem`). */
+export interface CMIPaymentLinkItem {
+  /** Line identifier (`Id`). Default: its position, from 1. */
+  id?: string;
+  itemNumber?: string;
+  productCode?: string;
+  description?: string;
+  /** Whole number, default 1. */
+  quantity?: number;
+  /** Unit price. The line total is quantity × price, computed by the SDK. */
+  price: number | string;
+}
+
+/** What the customer may change on the payment page. The amount can never be changed. */
+export interface CMIPaymentLinkEditable {
+  name?: boolean;
+  email?: boolean;
+  phone?: boolean;
+  address?: boolean;
+  itemId?: boolean;
+  itemDescription?: boolean;
+}
+
+interface CMIPaymentLinkRequestBase {
+  /** The amount to pay, rounded to the cent. The customer cannot change it. */
+  amount: number | string;
+  /**
+   * ISO 4217 code or numeric code. Default "504" (MAD), except for an offshore account, where it
+   * is required. With `accountType` set: MAD only (inshore) or anything but MAD (offshore).
+   */
+  currency?: string;
+  /** How long the link can be paid. Default: the store's setting at CMI. */
+  expiresIn?: { value: number; unit: 'days' | 'weeks' | 'months' };
+  language?: CMIPaymentLinkLanguage;
+  customer?: CMIPaymentLinkCustomer;
+  /** Shipping address (`ShipTo`). */
+  shipping?: CMIPaymentLinkAddress & { name?: string };
+  /** Order lines, at most 100. */
+  items?: CMIPaymentLinkItem[];
+  editable?: CMIPaymentLinkEditable;
+  /**
+   * Page the customer's browser returns to after a successful payment (`PAYMENTLINKOKURL`).
+   * https:// (plain http only for localhost), up to 255 characters. Only for display: the
+   * payment result comes from CMI's callback or `orderStatus()`, never from this redirect.
+   */
+  okUrl?: string;
+  /** Page the customer's browser returns to after a failed payment (`PAYMENTLINKFAILURL`). Same rules as `okUrl`. */
+  failUrl?: string;
+  /**
+   * Address CMI's server calls with the payment result (`PAYMENTLINKCALLBACKURL`). Optional:
+   * without it, CMI calls the callback address configured on your store.
+   * An https:// address (plain http only for localhost, as in the Standard kit), up to 255 characters.
+   *
+   * Your responsibility: CMI posts the result there signed with your store's storeKey.
+   * Before marking anything paid, verify that hash and compare the amount and the order with
+   * your own records, answer CMI as it expects, and process each payment only once.
+   */
+  callbackUrl?: string;
+}
+
+/** A link paid once, for one order. */
+export interface CMISinglePaymentLinkRequest extends CMIPaymentLinkRequestBase {
+  type: 'single';
+  /** A new order ID for each link (up to 64 characters): used to track it with `orderStatus()`. */
+  orderId: string;
+  customer: CMIPaymentLinkCustomer & { name: string; email: string };
+}
+
+/** A link paid many times until it expires (donations, fees, tickets). */
+export interface CMIMultiplePaymentLinkRequest extends CMIPaymentLinkRequestBase {
+  type: 'multiple';
+  /** Ignored: a multiple-use link has no order ID, and none is sent to CMI. */
+  orderId?: string;
+}
+
+/** Request of {@link CMIApiClient.createPaymentLink}. */
+export type CMIPaymentLinkRequest = CMISinglePaymentLinkRequest | CMIMultiplePaymentLinkRequest;
+
+/** Answer to `createPaymentLink()`. */
+export interface CMIPaymentLinkResult extends CMIApiResponse {
+  /** True when CMI created the link (`Response=Approved`, `ProcReturnCode=00`) and it passed the SDK's checks. */
+  created: boolean;
+  type: CMIPaymentLinkType;
+  /** The link to send to the customer: https, on CMI's host. */
+  url?: string;
+  /** `PAYMENTLINKTOKEN`: identifies the link. Store it with the order. */
+  token?: string;
+  /** `PAYMENTLINKEXPIRATIONDATE` as CMI wrote it ("dd/MM/yyyy HH:mm:ss.SSS", Morocco time). */
+  expiresAt?: string;
 }

@@ -1,11 +1,10 @@
 // src/kits/api/CMIApiClient.ts
 //
 // API kit: CMI's back-office XML API (CC5): capture (PostAuth), refund (Credit),
-// void, order status and order history. Server-only: it holds the API password.
+// void, order status, order history and payment links. Server-only: it holds the API password.
 
-import { CC5Transport, requireText, type CC5Node, type CC5Response } from '@shared/cc5';
-import { normalizeCurrency } from '@shared/constants/currencies';
-import { formatAmount } from '@shared/formatting/amount.util';
+import { CC5Transport, CMIApiError, type CC5Node, type CC5Response } from '@shared/cc5';
+import type { AccountTypeValue } from '@shared/constants/accountType';
 import { assertServerRuntime } from '@shared/security/runtime-guard.util';
 import type {
   CMIApiConfig,
@@ -16,6 +15,8 @@ import type {
   CMIPostAuthRequest,
   CMIRefundRequest,
   CMIVoidRequest,
+  CMIPaymentLinkRequest,
+  CMIPaymentLinkResult,
 } from './api.types';
 import {
   historyLines,
@@ -23,18 +24,8 @@ import {
   parseOrderStatusText,
   transactionFromStatusFields,
 } from './order-status';
-
-const MAX_ORDER_ID_LENGTH = 64;
-
-const orderIdOf = (value: unknown): string => requireText(value, 'orderId', MAX_ORDER_ID_LENGTH);
-
-function positiveAmount(value: number | string, operation: string): string {
-  const amount = formatAmount(value);
-  if (amount.startsWith('-') || /^0+\.00$/.test(amount)) {
-    throw new Error(`The ${operation} amount must be greater than 0 (got "${value}").`);
-  }
-  return amount;
-}
+import { buildPaymentLinkRequest, checkPaymentLink } from './payment-link';
+import { accountTypeOf, currencyFor, orderIdOf, positiveAmount } from './request-values';
 
 const optional = (value: string | undefined): string | undefined => (value ? value : undefined);
 
@@ -68,10 +59,12 @@ const optional = (value: string | undefined): string | undefined => (value ? val
  */
 export class CMIApiClient {
   readonly #transport: CC5Transport;
+  readonly #accountType: AccountTypeValue | undefined;
 
   constructor(config: CMIApiConfig) {
     assertServerRuntime();
     this.#transport = new CC5Transport(config);
+    this.#accountType = accountTypeOf(config.accountType);
   }
 
   /**
@@ -94,8 +87,7 @@ export class CMIApiClient {
     const orderId = orderIdOf(request?.orderId);
     const elements: Array<[string, CC5Node]> = [['Type', 'Credit'], ['OrderId', orderId]];
     if (request.amount !== undefined) {
-      const currency = normalizeCurrency(String(request.currency ?? '504'));
-      if (!currency) throw new Error(`Unsupported currency "${request.currency}".`);
+      const currency = currencyFor(request.currency, this.#accountType, 'refund');
       elements.push(['Total', positiveAmount(request.amount, 'refund')], ['Currency', currency]);
     } else if (request.currency !== undefined) {
       throw new Error(
@@ -154,6 +146,48 @@ export class CMIApiClient {
     return { ...base, found, transactions: found ? historyLines(answer.extra).map(parseHistoryLine) : [] };
   }
 
+  /**
+   * Creates a payment link: a CMI page where the customer pays a fixed amount by card
+   * (with 3-D Secure). Send the returned `url` to the customer (e-mail, SMS, invoice...).
+   *
+   * - `type: 'single'`: paid once, for one order. `orderId`, `customer.name` and
+   *   `customer.email` are required. Track it with `orderStatus(orderId)`.
+   * - `type: 'multiple'`: paid many times, by many customers, until it expires. It has no
+   *   order ID: an `orderId` given here is ignored and not sent to CMI.
+   *
+   * The amount can never be changed by the customer. `callbackUrl` is optional: without it,
+   * CMI calls the callback address configured on your store. With it, verifying what CMI
+   * posts there (hash, amount, order) is your responsibility. `okUrl` and `failUrl`, the
+   * pages the customer's browser returns to, are optional too.
+   * A link is a pre-authorization: capture each payment (`postAuth`) unless your store
+   * captures automatically.
+   *
+   * Refused by CMI: a result with `created: false` and CMI's message.
+   * A {@link CMIApiError} means no usable answer came back, or the link CMI returned did
+   * not pass the SDK's checks (https, on CMI's API host): CMI may have created the link anyway.
+   */
+  async createPaymentLink(request: CMIPaymentLinkRequest): Promise<CMIPaymentLinkResult> {
+    const { type, orderId, elements } = buildPaymentLinkRequest(request, this.#accountType);
+    const answer = await this.#transport.send('createPaymentLink', orderId ?? '(multiple-use link)', elements);
+    const base = this.#base(answer);
+    const accepted = base.response === 'Approved' && base.procReturnCode === '00';
+    if (!accepted) return { ...base, created: false, type };
+
+    const link = checkPaymentLink(answer, this.#transport.describe().apiUrl, type);
+    if (!link.ok) {
+      throw new CMIApiError('INVALID_RESPONSE', 'createPaymentLink',
+        `CMI API createPaymentLink: ${link.reason}. The link is not returned; CMI may have created it anyway.`);
+    }
+    return {
+      ...base,
+      created: true,
+      type,
+      url: link.url,
+      token: link.token,
+      expiresAt: optional(answer.extra.PAYMENTLINKEXPIRATIONDATE),
+    };
+  }
+
   /** Masks the credentials when the client is logged. */
   [Symbol.for('nodejs.util.inspect.custom')](): string {
     const { apiUrl, clientId, password } = this.#transport.describe();
@@ -161,7 +195,9 @@ export class CMIApiClient {
   }
 
   toJSON(): Record<string, string> {
-    return this.#transport.describe();
+    const settings: Record<string, string> = this.#transport.describe();
+    if (this.#accountType) settings.accountType = this.#accountType;
+    return settings;
   }
 
   async #transaction(operation: string, orderId: string, elements: Array<[string, CC5Node]>): Promise<CMITransactionResult> {
