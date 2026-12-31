@@ -1,11 +1,13 @@
-import { CallbackHandler } from "@standard/callback/CallbackHandler";
-import { CMIPaymentGateway } from "@standard/CMIPaymentGateway";
-import { CallbackHandlerOptions } from "@standard/types";
+import type { AnyCallbackSource, CallbackHandlerOf, CallbackOptionsOf } from "@shared/callback/handler";
+
+// Types of the adapters' signatures, public so that declaration files that use them can name them.
+export type { AnyCallbackSource, CallbackAnswer, CallbackHandlerOf, CallbackMiddlewareFunction, CallbackOptionsOf, CallbackProcessor, CallbackResultOf, CallbackSource } from "@shared/callback/handler";
 
 /**
  * Create Express middleware for handling CMI payment callbacks
  * 
- * @param gateway - CMIPaymentGateway instance
+ * @param source - A CMIPaymentGateway (hosted payment page callbacks) or a CMIApiClient
+ *   (payment link callbacks): the same adapter handles both.
  * @param options - Handler options
  * @returns Express middleware function
  * 
@@ -42,12 +44,11 @@ import { CallbackHandlerOptions } from "@standard/types";
  * app.listen(3000);
  * ```
  */
-export function createExpressMiddleware(
-    gateway: CMIPaymentGateway,
-    options?: CallbackHandlerOptions
+export function createExpressMiddleware<S extends AnyCallbackSource>(
+    source: S,
+    options?: CallbackOptionsOf<S>
 ) {
-    const handler = new CallbackHandler(gateway, options);
-    return handler.middleware();
+    return source.createCallbackHandler(options).middleware();
 }
 
 /**
@@ -74,9 +75,9 @@ export function createExpressMiddleware(
  * });
  * ```
  */
-export function createCallbackHandler(
-    gateway: CMIPaymentGateway,
-    options?: CallbackHandlerOptions
-): CallbackHandler {
-    return new CallbackHandler(gateway, options);
+export function createCallbackHandler<S extends AnyCallbackSource>(
+    source: S,
+    options?: CallbackOptionsOf<S>
+): CallbackHandlerOf<S> {
+    return source.createCallbackHandler(options) as CallbackHandlerOf<S>;
 }

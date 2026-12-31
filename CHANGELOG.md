@@ -21,8 +21,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Standard kit's currency rule for payment links and partial refunds: MAD only for
   inshore, any currency but MAD (and `currency` required) for offshore. Not set: no
   rule, as before.
+- **Confirming link payments** through CMI's callback, in the API kit (no Standard kit
+  needed): optional `storeKey` and `confirmationMode` (`'auto'` / `'manual'`, default
+  `'manual'`) for `CMIApiClient`, and `createCallbackHandler(options)` /
+  `handlePaymentLinkCallback(fields, options)`. The hash is checked with the storeKey, then
+  `validateOrder`; an approved payment is answered `ACTION=POSTAUTH` ('auto': CMI captures
+  it) or `APPROVED` ('manual': it stays pre-authorized); a refused payment, a wrong hash or
+  a refused order gets `FAILURE`. `onSuccess` / `onFailure` run after CMI is answered. A
+  wrong setup throws when the handler is created (no `storeKey`, or 'auto' without
+  `validateOrder`). Reads the fields CMI posts for links (`paymentLinkToken`,
+  `linkType=SPL/MPL`), checked on CMI's test server.
+- The **five framework adapters** (`cmi-node/express`, `/fastify`, `/hono`, `/nextjs`,
+  `/nestjs`) accept a `CMIApiClient` as well as a `CMIPaymentGateway`, and are also exported
+  by `cmi-node/api`.
+- The Standard kit's callback result reports the payment link of a link payment as
+  `orderData.paymentLink` (`{ token, type }`).
 
 ### Changed
+- The Standard kit's `CallbackHandler` and the framework adapters now use one callback
+  core shared by both kits (`src/shared/callback`, `src/shared/adapters`). Answers,
+  options and exports are unchanged: the tests written for 2.1.0 pass as they were (only
+  their import paths changed).
+- The callback hash code and the confirmation modes moved to `src/shared`, used by both
+  kits. Every export and import path stays the same.
 - The account type list (`SUPPORTED_ACCOUNT_TYPES`, `isSupportedAccountType`,
   `AccountTypeValue`) moved to `src/shared`, shared by both kits. Every export and
   import path stays the same.

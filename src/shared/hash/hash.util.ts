@@ -1,7 +1,14 @@
 import crypto from "crypto";
-import { SanitizationUtil } from "@standard/utils/sanitization.util";
 import { SecretString } from "@shared/security/secret-string.util";
 import { phpHtmlEntityDecode, phpStrnatcasecmp, phpStripTrailingNewline } from "./php-compat.util";
+
+/**
+ * CMI's anti-XSS filter changes the character after "document" before checking the
+ * hash (integration guide V2.0, §4.1.4), so the SDK does the same.
+ */
+export function applyDocumentRule(str: string): string {
+  return str.replace(/(document)[\s\S]/gi, "$1.");
+}
 
 /**
  * CMI "ver3" hash, as in CMI's reference PHP scripts:
@@ -46,7 +53,7 @@ export class HashUtil {
         const value = transform(HashUtil.toFieldString(params[key]));
         // CMI's anti-XSS filter changes the character after "document" before checking
         // the hash (integration guide V2.0, §4.1.4).
-        hashval += HashUtil.escape(SanitizationUtil.applyDocumentRule(value)) + "|";
+        hashval += HashUtil.escape(applyDocumentRule(value)) + "|";
       }
 
       const keyValue = storeKey instanceof SecretString ? storeKey.getValue() : storeKey;

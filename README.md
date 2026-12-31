@@ -154,7 +154,7 @@ You can also pass `{ app, callbackPath, callbackConfig }` as the constructor's s
 
 ### Other frameworks
 
-Every adapter takes the same options as the Express middleware (`validateOrder`, `onSuccess`, `onFailure`, …).
+Every adapter takes the same options as the Express middleware (`validateOrder`, `onSuccess`, `onFailure`, …). The same adapters also handle payment link callbacks when given a `CMIApiClient` instead of the gateway ([Confirming link payments](#confirming-link-payments)).
 
 ```ts
 // Next.js App Router: app/api/cmi/callback/route.ts
@@ -250,6 +250,7 @@ Other fields are passed to CMI as they are, and field names are case-insensitive
 | `orderStatus(orderId)` | ORDERSTATUS | Check an order, e.g. when CMI's callback never arrived |
 | `orderHistory(orderId)` | ORDERHISTORY | List every transaction of an order |
 | `createPaymentLink(request)` | PreAuth with a payment link | Create a link the customer pays on CMI's page ([below](#payment-links)) |
+| `createCallbackHandler(options)` | Callback after a link is paid | Answer CMI's callback: capture or leave pre-authorized ([below](#confirming-link-payments)) |
 
 It uses an **API user** (name and password created for API access in CMI's back office) and the API URL, both given by CMI, not the `storeKey`.
 
@@ -263,6 +264,8 @@ const api = new CMIApiClient({
   password: process.env.CMI_API_PASSWORD!,   // secret: server only
   timeoutMs: 30_000,                         // optional, for the whole call
   accountType: 'inshore',                    // optional: 'inshore' or 'offshore'
+  storeKey: process.env.CMI_STORE_KEY,       // optional: only to handle payment link callbacks
+  confirmationMode: 'manual',                // optional: 'auto' or 'manual' (default), for link callbacks
 });
 
 // confirmationMode 'manual' leaves payments pre-authorized: capture when you ship
@@ -340,9 +343,60 @@ await api.createPaymentLink({ type: 'multiple', amount: 100 });
 | The fields are checked as in the Standard kit | Amount: digits only, greater than 0, rounded to the cent. Lengths, e-mail (lowercased), phone, language (`"fr"`, `"EN"`, `"French"`...), currency and `accountType`. A field given but empty is refused, and `< > ' "` are removed from free text. |
 | CMI's answer is checked | The link must point to the API URL's own host, carry the same token as the answer, and be of the requested type. Otherwise `CMIApiError` (`INVALID_RESPONSE`) is thrown and no link is returned. |
 
-**Payment result.** By default CMI calls the callback address set on your store. You can send another with `callbackUrl` (https, plain http only for localhost). When you do, **checking what CMI posts there is your responsibility**: verify CMI's hash with your storeKey (the Standard kit's callback handler does it), compare the amount and the order with your own records, answer CMI as it expects, and process each payment only once.
+A link is a pre-authorization (CMI accepts only `PreAuth` for links): it is captured by the callback's answer ([below](#confirming-link-payments)) or later with `postAuth()`. `orderStatus(orderId)` tells you whether a single-use link was paid. CMI offers no way to cancel a link: it expires.
 
-A single-use link is a pre-authorization: capture it in the callback (`ACTION=POSTAUTH`) or later with `postAuth()`. `orderStatus(orderId)` tells you whether it was paid. CMI offers no way to cancel a link: it expires.
+### Confirming link payments
+
+After a link is paid, CMI posts the result to a **callback address**: the one CMI set on your store, or the link's `callbackUrl` (https, plain http only for localhost). Its answer decides what CMI does with the pre-authorization, as in the Standard kit, following the client's `confirmationMode`:
+
+| Link callback | `confirmationMode: 'manual'` (default) | `confirmationMode: 'auto'` |
+|---|---|---|
+| Approved and accepted by `validateOrder` | `APPROVED`: stays pre-authorized, capture it later with `postAuth()` | `ACTION=POSTAUTH`: CMI captures it at once |
+| Refused by `validateOrder`, wrong hash or altered fields | `FAILURE`: nothing captured | `FAILURE`: nothing captured |
+| Refused by the bank (if CMI posts one) | `FAILURE` | `FAILURE` |
+
+Use the **same adapters as the Standard kit**, with the `CMIApiClient` instead of the gateway. It needs the client's `storeKey` (CMI signs callbacks with it). It works for single-use and multiple-use links, without the Standard kit:
+
+```ts
+import express from 'express';
+import { createExpressMiddleware } from 'cmi-node/express';
+
+const api = new CMIApiClient({ ...settings, storeKey: process.env.CMI_STORE_KEY!, confirmationMode: 'auto' });
+
+app.post('/cmi/link-callback', express.urlencoded({ extended: false }), createExpressMiddleware(api, {
+  // Required in 'auto': the link exists, the amount and currency match, the payment is new.
+  validateOrder: async (payment) => {
+    const link = await db.findLinkByToken(payment.paymentLink?.token);
+    return !!link && link.amount === payment.amount && link.currency === payment.currency;
+  },
+  onSuccess: async (result) => {
+    // result.payment: orderId (CMI's for a multiple-use link), amount, currency, transactionId,
+    // paymentLink: { token, type: 'single' | 'multiple' }
+    await db.markPaid(result.payment!);
+  },
+}));
+```
+
+```ts
+// Next.js App Router: app/api/cmi/link-callback/route.ts
+import { createNextJsAppRouterHandler } from 'cmi-node/nextjs';
+export const POST = createNextJsAppRouterHandler(api, { validateOrder, onSuccess });
+
+// Fastify (with @fastify/formbody), Hono, NestJS: the same, with the API client
+// (createFastifyHandler from cmi-node/fastify, createHonoHandler from cmi-node/hono, createNestJSHandler from cmi-node/nestjs)
+fastify.post('/cmi/link-callback', createFastifyHandler(api, { validateOrder, onSuccess }));
+app.post('/cmi/link-callback', createHonoHandler(api, { validateOrder, onSuccess }));
+const handleLinkCallback = createNestJSHandler(api, { validateOrder, onSuccess });
+```
+
+- **CMI is answered first**, then `onSuccess` (approved and accepted) or `onFailure` (anything else) runs. An error thrown in them is logged and never changes the answer. `result.status` tells the cases apart: `paid`, `declined`, `rejected` or `invalid`.
+- **A wrong setup throws when the route is created**: no `storeKey`, or `'auto'` without `validateOrder` (CMI would capture payments nobody checked). `'manual'` works without `validateOrder`, with a warning.
+- **The callback only confirms successful payments.** Don't wait for one to learn that a payment was refused: the customer is sent to `failUrl`, and `orderStatus(orderId)` shows the state of a single-use link.
+- **No callback address, no confirmation.** If the link has no `callbackUrl` and none is set on your store, CMI calls nobody: even in `'auto'`, the payment stays pre-authorized until you call `postAuth()`.
+- **Process each payment once.** CMI may post the same callback again; check it in `validateOrder` (for example by `transactionId`).
+- For a route you write yourself, `api.handlePaymentLinkCallback(fields, options)` takes the parsed form fields (object, `URLSearchParams` or `FormData`) and returns the result: send `result.response` as `text/plain`, status 200.
+
+A merchant who uses both kits can also keep one callback endpoint with the Standard kit's gateway: its result then carries the link as `orderData.paymentLink`. There, a refused payment is acknowledged with `APPROVED` (as in CMI's reference `callback.php`), unless `declinedResponse: 'FAILURE'` is set.
 
 ---
 

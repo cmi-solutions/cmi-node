@@ -11,12 +11,12 @@ import Fastify from 'fastify';
 import formbody from '@fastify/formbody';
 import { Hono } from 'hono';
 import { CMIPaymentGateway } from '../../src/kits/standard/CMIPaymentGateway.js';
-import { HashUtil } from '../../src/kits/standard/hash/hash.util.js';
+import { HashUtil } from '../../src/shared/hash/hash.util.js';
 import { configureLogger } from '../../src/shared/logger/index.js';
-import { createExpressMiddleware } from '../../src/kits/standard/adapters/express.middleware.js';
-import { createFastifyHandler } from '../../src/kits/standard/adapters/fastify.helper.js';
-import { createHonoHandler } from '../../src/kits/standard/adapters/hono.helper.js';
-import { handleNextJsCallback } from '../../src/kits/standard/adapters/nextjs.helper.js';
+import { createExpressMiddleware } from '../../src/shared/adapters/express.middleware.js';
+import { createFastifyHandler } from '../../src/shared/adapters/fastify.helper.js';
+import { createHonoHandler } from '../../src/shared/adapters/hono.helper.js';
+import { handleNextJsCallback } from '../../src/shared/adapters/nextjs.helper.js';
 
 configureLogger({ enabled: false });
 

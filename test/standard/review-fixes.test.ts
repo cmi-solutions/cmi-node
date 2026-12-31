@@ -7,14 +7,14 @@ import { describe, it, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { CMIPaymentGateway } from '../../src/kits/standard/CMIPaymentGateway.js';
 import { CallbackHandler } from '../../src/kits/standard/callback/CallbackHandler.js';
-import { HashUtil } from '../../src/kits/standard/hash/hash.util.js';
+import { HashUtil } from '../../src/shared/hash/hash.util.js';
 import { FormatterUtil } from '../../src/kits/standard/utils/formatter.util.js';
 import { configureLogger, resetLogger, logger } from '../../src/shared/logger/index.js';
-import { createNextJsHandler, createNextJsAppRouterHandler, handleNextJsCallback, readAppRouterParams } from '../../src/kits/standard/adapters/nextjs.helper.js';
-import { createHonoHandler } from '../../src/kits/standard/adapters/hono.helper.js';
-import { createFastifyHandler } from '../../src/kits/standard/adapters/fastify.helper.js';
-import { NestJSCallbackHandler } from '../../src/kits/standard/adapters/nestjs.helper.js';
-import { createExpressMiddleware } from '../../src/kits/standard/adapters/express.middleware.js';
+import { createNextJsHandler, createNextJsAppRouterHandler, handleNextJsCallback, readAppRouterParams } from '../../src/shared/adapters/nextjs.helper.js';
+import { createHonoHandler } from '../../src/shared/adapters/hono.helper.js';
+import { createFastifyHandler } from '../../src/shared/adapters/fastify.helper.js';
+import { NestJSCallbackHandler } from '../../src/shared/adapters/nestjs.helper.js';
+import { createExpressMiddleware } from '../../src/shared/adapters/express.middleware.js';
 
 configureLogger({ enabled: false });
 

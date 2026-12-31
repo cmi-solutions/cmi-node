@@ -9,6 +9,7 @@ import { CallbackResult, ConfirmationMode } from '@standard/types';
 import { HashUtil, SecretString } from '@standard/utils';
 import { timingSafeCompare } from '@shared/security';
 import { logger } from '@shared/logger';
+import { paymentLinkOf } from '@shared/callback/fields';
 
 export interface CallbackVerifierConfig {
     storeKey: string | SecretString;
@@ -152,6 +153,8 @@ export class CallbackVerifier {
             const acqStan         = CallbackVerifier.resolveField(callbackParams, 'acqStan',     'AcqStan',    'ACQSTAN');
             const eci             = CallbackVerifier.resolveField(callbackParams, 'eci',         'Eci',        'ECI');
             const txStatus        = CallbackVerifier.resolveField(callbackParams, 'txstatus',    'txStatus',   'TXSTATUS');
+            // Set only when the payment came from a payment link (API kit's createPaymentLink).
+            const paymentLink     = paymentLinkOf(callbackParams);
 
             // ── Build result ───────────────────────────────────────────────────────
 
@@ -176,6 +179,7 @@ export class CallbackVerifier {
                         errorCode: errCode,
                         returnOid,
                         clientIp,
+                        ...(paymentLink ? { paymentLink } : {}),
                         // Success fields
                         authCode,
                         transactionDate,
@@ -215,6 +219,7 @@ export class CallbackVerifier {
                         errorCode: errCode,
                         returnOid,
                         clientIp,
+                        ...(paymentLink ? { paymentLink } : {}),
                     },
                 };
             }

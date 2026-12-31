@@ -1,7 +1,8 @@
-import { CallbackHandler } from "@standard/callback/CallbackHandler";
-import { CMIPaymentGateway } from "@standard/CMIPaymentGateway";
-import { CallbackHandlerOptions } from "@standard/types";
+import type { AnyCallbackSource, CallbackOptionsOf, CallbackProcessor } from "@shared/callback/handler";
 import { logger } from "@shared/logger";
+
+// Types of the adapters' signatures, public so that declaration files that use them can name them.
+export type { AnyCallbackSource, CallbackAnswer, CallbackHandlerOf, CallbackMiddlewareFunction, CallbackOptionsOf, CallbackProcessor, CallbackResultOf, CallbackSource } from "@shared/callback/handler";
 
 
 /**
@@ -9,7 +10,8 @@ import { logger } from "@shared/logger";
  * 
  * Works with both Pages Router (/pages/api/*) and App Router (/app/api/*)
  * 
- * @param gateway - CMIPaymentGateway instance
+ * @param source - A CMIPaymentGateway (hosted payment page callbacks) or a CMIApiClient
+ *   (payment link callbacks): the same adapter handles both.
  * @param options - Handler options
  * @returns Next.js API route handler
  * 
@@ -60,11 +62,11 @@ import { logger } from "@shared/logger";
  * }
  * ```
  */
-export function createNextJsHandler(
-    gateway: CMIPaymentGateway,
-    options?: CallbackHandlerOptions
+export function createNextJsHandler<S extends AnyCallbackSource>(
+    source: S,
+    options?: CallbackOptionsOf<S>
 ) {
-    const handler = new CallbackHandler(gateway, options);
+    const handler = source.createCallbackHandler(options);
 
     return async (req: any, res: any) => {
         let sent: unknown;
@@ -150,15 +152,15 @@ export async function readAppRouterParams(
  * });
  * ```
  */
-export function createNextJsAppRouterHandler(
-    gateway: CMIPaymentGateway,
-    options?: CallbackHandlerOptions
+export function createNextJsAppRouterHandler<S extends AnyCallbackSource>(
+    source: S,
+    options?: CallbackOptionsOf<S>
 ): (request: any) => Promise<Response> {
-    const handler = new CallbackHandler(gateway, options);
+    const handler = source.createCallbackHandler(options);
     return (request: any) => respondToAppRouterRequest(handler, request);
 }
 
-async function respondToAppRouterRequest(handler: CallbackHandler, request: any): Promise<Response> {
+async function respondToAppRouterRequest<R>(handler: CallbackProcessor<R>, request: any): Promise<Response> {
     try {
         const params = await readAppRouterParams(request, { allowQuery: handler.supportsGetMethod });
         // A Response can only be returned once, so onSuccess / onFailure run
@@ -188,7 +190,8 @@ async function respondToAppRouterRequest(handler: CallbackHandler, request: any)
  * The return type is kept as `any` to avoid leaking internal type dependencies
  * to consumers — the actual returned value is always a `Response` instance.
  * 
- * @param gateway - CMIPaymentGateway instance
+ * @param source - A CMIPaymentGateway (hosted payment page callbacks) or a CMIApiClient
+ *   (payment link callbacks): the same adapter handles both.
  * @param request - Incoming Request (NextRequest or web-standard Request)
  * @param options - Handler options
  * @returns A web-standard Response object
@@ -210,11 +213,11 @@ async function respondToAppRouterRequest(handler: CallbackHandler, request: any)
  * }
  * ```
  */
-export async function handleNextJsCallback(
-    gateway: CMIPaymentGateway,
+export async function handleNextJsCallback<S extends AnyCallbackSource>(
+    source: S,
     request: any,
-    options?: CallbackHandlerOptions
+    options?: CallbackOptionsOf<S>
 ): Promise<any> {
     // Builds a handler per call. Prefer createNextJsAppRouterHandler(), which builds it once.
-    return respondToAppRouterRequest(new CallbackHandler(gateway, options), request);
+    return respondToAppRouterRequest(source.createCallbackHandler(options), request);
 }

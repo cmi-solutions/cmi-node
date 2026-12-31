@@ -6,6 +6,8 @@
 import { CC5Transport, CMIApiError, type CC5Node, type CC5Response } from '@shared/cc5';
 import type { AccountTypeValue } from '@shared/constants/accountType';
 import { assertServerRuntime } from '@shared/security/runtime-guard.util';
+import { SecretString } from '@shared/security/secret-string.util';
+import type { CallbackInput } from '@shared/callback/fields';
 import type {
   CMIApiConfig,
   CMIApiResponse,
@@ -17,6 +19,9 @@ import type {
   CMIVoidRequest,
   CMIPaymentLinkRequest,
   CMIPaymentLinkResult,
+  CMIConfirmationMode,
+  CMIPaymentLinkCallbackOptions,
+  CMIPaymentLinkCallbackResult,
 } from './api.types';
 import {
   historyLines,
@@ -26,6 +31,7 @@ import {
 } from './order-status';
 import { buildPaymentLinkRequest, checkPaymentLink } from './payment-link';
 import { accountTypeOf, currencyFor, orderIdOf, positiveAmount } from './request-values';
+import { confirmationModeOf, PaymentLinkCallbackHandler } from './payment-link-callback';
 
 const optional = (value: string | undefined): string | undefined => (value ? value : undefined);
 
@@ -60,11 +66,79 @@ const optional = (value: string | undefined): string | undefined => (value ? val
 export class CMIApiClient {
   readonly #transport: CC5Transport;
   readonly #accountType: AccountTypeValue | undefined;
+  readonly #storeKey: SecretString | undefined;
+  readonly #confirmationMode: CMIConfirmationMode;
 
   constructor(config: CMIApiConfig) {
     assertServerRuntime();
     this.#transport = new CC5Transport(config);
     this.#accountType = accountTypeOf(config.accountType);
+    const storeKey: unknown = config.storeKey;
+    if (storeKey !== undefined && storeKey !== null && storeKey !== '') {
+      if (typeof storeKey !== 'string' || storeKey.trim() === '') {
+        throw new Error('storeKey must be a non-empty string when given.');
+      }
+      this.#storeKey = new SecretString(storeKey);
+    }
+    this.#confirmationMode = confirmationModeOf(config.confirmationMode);
+  }
+
+  /** The confirmation mode used to answer link callbacks: 'auto' or 'manual'. */
+  getConfirmationMode(): CMIConfirmationMode {
+    return this.#confirmationMode;
+  }
+
+  /**
+   * Builds the handler for CMI's callback after a payment link is paid. The framework
+   * adapters call it for you: pass the client itself to the same adapter as the Standard kit's.
+   * Needs `storeKey` in the client's settings, and `validateOrder` when confirmationMode is 'auto'
+   * (a wrong setup throws here, when the route is created).
+   *
+   * @example
+   * ```ts
+   * import { createExpressMiddleware } from 'cmi-node/express';
+   *
+   * app.post('/cmi/link-callback', express.urlencoded({ extended: false }), createExpressMiddleware(api, {
+   *   validateOrder: async (payment) => isExpectedPayment(payment),
+   *   onSuccess: async (result) => { await markPaid(result.payment!); },
+   * }));
+   * ```
+   */
+  createCallbackHandler(options?: CMIPaymentLinkCallbackOptions): PaymentLinkCallbackHandler {
+    return new PaymentLinkCallbackHandler(this.#storeKey, this.#confirmationMode, options);
+  }
+
+  /**
+   * Verifies CMI's callback after a payment link is paid (single-use or multiple-use) and
+   * returns the text to answer CMI with, for a route you write yourself (otherwise use an
+   * adapter: see {@link createCallbackHandler}). Needs `storeKey` in the client's settings.
+   *
+   * - Approved and accepted by `validateOrder`: "ACTION=POSTAUTH" ('auto': CMI captures it)
+   *   or "APPROVED" ('manual': it stays pre-authorized).
+   * - Declined by the bank, wrong hash, or refused by `validateOrder`: "FAILURE" (nothing is captured).
+   *   `status` tells them apart: 'declined', 'invalid' or 'rejected'.
+   *
+   * Pass the urlencoded fields as parsed by your framework (object, URLSearchParams or
+   * FormData), send `result.response` as text/plain with status 200, then update your
+   * records when `result.paid` is true (or in `onSuccess`, which runs before this resolves).
+   * CMI may send the same callback again: process each payment once (check it in `validateOrder`).
+   *
+   * @example
+   * ```ts
+   * const result = await api.handlePaymentLinkCallback(await request.formData(), {
+   *   validateOrder: async (payment) => {
+   *     const link = await db.findLinkByToken(payment.paymentLink?.token);
+   *     return !!link && !link.paid && link.amount === payment.amount && link.currency === payment.currency;
+   *   },
+   * });
+   * return new Response(result.response, { headers: { 'Content-Type': 'text/plain' } });
+   * ```
+   */
+  async handlePaymentLinkCallback(
+    fields: CallbackInput,
+    options?: CMIPaymentLinkCallbackOptions,
+  ): Promise<CMIPaymentLinkCallbackResult> {
+    return this.createCallbackHandler(options).handle(fields);
   }
 
   /**
@@ -191,12 +265,18 @@ export class CMIApiClient {
   /** Masks the credentials when the client is logged. */
   [Symbol.for('nodejs.util.inspect.custom')](): string {
     const { apiUrl, clientId, password } = this.#transport.describe();
-    return `CMIApiClient { apiUrl: '${apiUrl}', clientId: '${clientId}', password: '${password}' }`;
+    const storeKey = this.#storeKey ? `, storeKey: '${this.#storeKey.toString()}'` : '';
+    return `CMIApiClient { apiUrl: '${apiUrl}', clientId: '${clientId}', password: '${password}'${storeKey} }`;
   }
 
   toJSON(): Record<string, string> {
     const settings: Record<string, string> = this.#transport.describe();
     if (this.#accountType) settings.accountType = this.#accountType;
+    // The confirmation mode only matters for link callbacks, which need the store key.
+    if (this.#storeKey) {
+      settings.storeKey = this.#storeKey.toString();
+      settings.confirmationMode = this.#confirmationMode;
+    }
     return settings;
   }
 
