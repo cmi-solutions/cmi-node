@@ -2,6 +2,9 @@
 import type { CC5TransportConfig } from '@shared/cc5';
 import type { Language } from '@shared/constants/languages';
 import type { AccountTypeValue } from '@shared/constants/accountType';
+import type { CallbackPaymentLink } from '@shared/callback/fields';
+
+export type { CallbackPaymentLink };
 
 /**
  * Settings of a {@link CMIApiClient}: the API URL, the merchant's ClientId and the
@@ -19,6 +22,18 @@ export interface CMIApiConfig extends CC5TransportConfig {
    * before this setting existed keep working unchanged.
    */
   accountType?: AccountTypeValue;
+  /**
+   * The store key, only needed for {@link CMIApiClient.handlePaymentLinkCallback}: CMI signs
+   * its callbacks with it. Kept in a private field and never logged. Server only.
+   */
+  storeKey?: string;
+  /**
+   * What the answer to a link payment's callback does, as in the Standard kit (case-insensitive):
+   * - `'auto'`: CMI is answered ACTION=POSTAUTH and captures the payment at once;
+   * - `'manual'` (default): CMI is answered APPROVED and the payment stays pre-authorized,
+   *   to capture later with `postAuth()` or release with `void()`.
+   */
+  confirmationMode?: CMIConfirmationMode | string;
 }
 
 /** What every CMI API answer carries. */
@@ -288,4 +303,65 @@ export interface CMIPaymentLinkResult extends CMIApiResponse {
   token?: string;
   /** `PAYMENTLINKEXPIRATIONDATE` as CMI wrote it ("dd/MM/yyyy HH:mm:ss.SSS", Morocco time). */
   expiresAt?: string;
+}
+
+/** `'auto'`: an approved link payment is captured at once (CMI is answered ACTION=POSTAUTH). `'manual'`: it stays pre-authorized (APPROVED). */
+export type CMIConfirmationMode = 'auto' | 'manual';
+
+/** The payment a link callback reports. Amounts are in the currency's units (e.g. 350.5). */
+export interface CMILinkPayment {
+  /** CMI's `oid`: your order ID for a single-use link, one CMI creates for each payment of a multiple-use link. */
+  orderId?: string;
+  amount: number;
+  /** Numeric currency code, e.g. "504". */
+  currency?: string;
+  transactionId?: string;
+  /** `ProcReturnCode`: "00" approved, other values are refusals. */
+  returnCode: string;
+  response?: string;
+  authCode?: string;
+  hostRefNum?: string;
+  transactionDate?: string;
+  /** Masked card number, e.g. "4000 00** **** 0010". Customer data: do not log it. */
+  maskedPan?: string;
+  errorMessage?: string;
+  errorCode?: string;
+  /** The link this payment came from: its token (as returned by createPaymentLink) and type. */
+  paymentLink?: CallbackPaymentLink;
+}
+
+export interface CMIPaymentLinkCallbackOptions {
+  /**
+   * Checks the payment against your records before CMI is answered: the link or order exists,
+   * the amount and currency match, and it was not already processed. Return true to accept.
+   * Required with confirmationMode 'auto'. A false, a throw or a rejected promise gives FAILURE.
+   */
+  validateOrder?: (payment: CMILinkPayment) => boolean | Promise<boolean>;
+  /**
+   * Runs for an authentic, approved payment that validateOrder accepted (`status: 'paid'`),
+   * after CMI was answered when an adapter handles the route. Update your records here.
+   * Errors are logged and never change the answer to CMI.
+   */
+  onSuccess?: (result: CMIPaymentLinkCallbackResult) => void | Promise<void>;
+  /** Runs for every other callback: declined, rejected by validateOrder, or invalid. */
+  onFailure?: (result: CMIPaymentLinkCallbackResult) => void | Promise<void>;
+}
+
+export interface CMIPaymentLinkCallbackResult {
+  /** The text to answer CMI with, as text/plain: "ACTION=POSTAUTH", "APPROVED" or "FAILURE". */
+  response: 'ACTION=POSTAUTH' | 'APPROVED' | 'FAILURE';
+  /**
+   * - `paid`: authentic, approved and accepted by validateOrder;
+   * - `declined`: authentic, but the bank refused the payment (answered "FAILURE");
+   * - `rejected`: authentic and approved, but validateOrder refused it;
+   * - `invalid`: missing or wrong hash, or unreadable fields (nothing in it can be trusted).
+   */
+  status: 'paid' | 'declined' | 'rejected' | 'invalid';
+  /** The hash matched the storeKey: the fields come from CMI. */
+  verified: boolean;
+  /** True only for `status: 'paid'`. */
+  paid: boolean;
+  message: string;
+  /** The payment's details, when the callback is authentic. */
+  payment?: CMILinkPayment;
 }

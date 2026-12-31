@@ -1,14 +1,16 @@
 // src/kits/standard/adapters/fastify.helper.ts
 
-import { CallbackHandler } from "@standard/callback/CallbackHandler";
-import { CMIPaymentGateway } from "@standard/CMIPaymentGateway";
-import { CallbackHandlerOptions } from "@standard/types";
+import type { AnyCallbackSource, CallbackOptionsOf } from "@shared/callback/handler";
 import { logger } from "@shared/logger";
+
+// Types of the adapters' signatures, public so that declaration files that use them can name them.
+export type { AnyCallbackSource, CallbackAnswer, CallbackHandlerOf, CallbackMiddlewareFunction, CallbackOptionsOf, CallbackProcessor, CallbackResultOf, CallbackSource } from "@shared/callback/handler";
 
 /**
  * Create Fastify route handler for CMI payment callbacks
  * 
- * @param gateway - CMIPaymentGateway instance
+ * @param source - A CMIPaymentGateway (hosted payment page callbacks) or a CMIApiClient
+ *   (payment link callbacks): the same adapter handles both.
  * @param options - Handler options
  * @returns Fastify route handler function
  * 
@@ -39,11 +41,11 @@ import { logger } from "@shared/logger";
  * fastify.listen({ port: 3000 });
  * ```
  */
-export function createFastifyHandler(
-    gateway: CMIPaymentGateway,
-    options?: CallbackHandlerOptions
+export function createFastifyHandler<S extends AnyCallbackSource>(
+    source: S,
+    options?: CallbackOptionsOf<S>
 ) {
-    const handler = new CallbackHandler(gateway, options);
+    const handler = source.createCallbackHandler(options);
 
     return async (request: any, reply: any) => {
         let sent: unknown;
@@ -92,13 +94,13 @@ export function createFastifyHandler(
  * });
  * ```
  */
-export function registerFastifyCallback(
+export function registerFastifyCallback<S extends AnyCallbackSource>(
     fastify: any,
-    gateway: CMIPaymentGateway,
-    options: CallbackHandlerOptions & { path?: string }
+    source: S,
+    options: CallbackOptionsOf<S> & { path?: string }
 ) {
     const path = options.path || '/api/payment/callback';
-    const handler = createFastifyHandler(gateway, options);
+    const handler = createFastifyHandler(source, options);
 
     fastify.post(path, handler);
 

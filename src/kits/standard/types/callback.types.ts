@@ -34,6 +34,12 @@ export interface CallbackResult {
     returnOid?: string;
     /** Cardholder IP address. From ClientIp. */
     clientIp?: string;
+    /**
+     * Set when the payment came from a payment link (API kit's `createPaymentLink()`):
+     * the link's token, to find the link in your records (a multiple-use link has no
+     * order ID of yours), and its type when CMI gives it.
+     */
+    paymentLink?: { token: string; type?: 'single' | 'multiple' };
 
     // ── Present on success ───────────────────────────────────────────────
     /** Bank authorisation code. From AuthCode. */

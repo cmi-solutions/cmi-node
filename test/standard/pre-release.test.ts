@@ -6,7 +6,7 @@ import { describe, it, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { CMIPaymentGateway } from '../../src/kits/standard/CMIPaymentGateway.js';
 import { CallbackHandler } from '../../src/kits/standard/callback/CallbackHandler.js';
-import { HashUtil } from '../../src/kits/standard/hash/hash.util.js';
+import { HashUtil } from '../../src/shared/hash/hash.util.js';
 import { SecretString } from '../../src/shared/security/secret-string.util.js';
 import { SERVER_ONLY_MESSAGE } from '../../src/shared/security/runtime-guard.util.js';
 import { MIN_STORE_KEY_LENGTH } from '../../src/kits/standard/utils/store-key.util.js';

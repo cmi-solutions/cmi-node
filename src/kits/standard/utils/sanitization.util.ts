@@ -1,3 +1,4 @@
+import { applyDocumentRule } from "@shared/hash/hash.util";
 /**
  * Letters that PHP's htmlentities() turns into an entity which str_without_accents()
  * reduces to plain letters, other than the usual accent entities (acute, grave, circ,
@@ -84,6 +85,6 @@ export class SanitizationUtil {
    * idempotent ("document.x" is left unchanged).
    */
   static applyDocumentRule(str: string): string {
-    return str.replace(/(document)[\s\S]/gi, "$1.");
+    return applyDocumentRule(str);
   }
 }

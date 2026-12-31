@@ -10,9 +10,9 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { CMIPaymentGateway } from '../../src/kits/standard/CMIPaymentGateway.js';
 import { CallbackHandler } from '../../src/kits/standard/callback/CallbackHandler.js';
-import { HashUtil } from '../../src/kits/standard/hash/hash.util.js';
+import { HashUtil } from '../../src/shared/hash/hash.util.js';
 import { SanitizationUtil } from '../../src/kits/standard/utils/sanitization.util.js';
-import { phpStrnatcasecmp, phpHtmlEntityDecode } from '../../src/kits/standard/hash/php-compat.util.js';
+import { phpStrnatcasecmp, phpHtmlEntityDecode } from '../../src/shared/hash/php-compat.util.js';
 import { configureLogger } from '../../src/shared/logger/index.js';
 
 configureLogger({ enabled: false });

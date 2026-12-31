@@ -1,9 +1,10 @@
 // src/kits/standard/adapters/nestjs.helper.ts
 
-import { CallbackHandler } from "@standard/callback/CallbackHandler";
-import { CMIPaymentGateway } from "@standard/CMIPaymentGateway";
-import { CallbackHandlerOptions, CallbackResult } from "@standard/types";
+import type { AnyCallbackSource, CallbackOptionsOf, CallbackProcessor, CallbackResultOf } from "@shared/callback/handler";
 import { logger } from "@shared/logger";
+
+// Types of the adapters' signatures, public so that declaration files that use them can name them.
+export type { AnyCallbackSource, CallbackAnswer, CallbackHandlerOf, CallbackMiddlewareFunction, CallbackOptionsOf, CallbackProcessor, CallbackResultOf, CallbackSource } from "@shared/callback/handler";
 
 /**
  * NestJS callback handler wrapper
@@ -50,11 +51,11 @@ import { logger } from "@shared/logger";
  * }
  * ```
  */
-export class NestJSCallbackHandler {
-    private handler: CallbackHandler;
+export class NestJSCallbackHandler<S extends AnyCallbackSource = AnyCallbackSource> {
+    private handler: CallbackProcessor<CallbackResultOf<S>>;
 
-    constructor(gateway: CMIPaymentGateway, options?: CallbackHandlerOptions) {
-        this.handler = new CallbackHandler(gateway, options);
+    constructor(source: S, options?: CallbackOptionsOf<S>) {
+        this.handler = source.createCallbackHandler(options);
     }
 
     /**
@@ -101,14 +102,14 @@ export class NestJSCallbackHandler {
      * }
      * ```
      */
-    async process(body: any): Promise<CallbackResult> {
+    async process(body: any): Promise<CallbackResultOf<S>> {
         return this.handler.handle(body);
     }
 
     /**
      * Get the appropriate response string for a result
      */
-    getResponseString(result: CallbackResult): string {
+    getResponseString(result: CallbackResultOf<S>): string {
         const response = this.handler.getResponse(result);
         return response.body;
     }
@@ -135,11 +136,11 @@ export class NestJSCallbackHandler {
  * }
  * ```
  */
-export function createNestJSHandler(
-    gateway: CMIPaymentGateway,
-    options?: CallbackHandlerOptions
+export function createNestJSHandler<S extends AnyCallbackSource>(
+    source: S,
+    options?: CallbackOptionsOf<S>
 ) {
-    const nestHandler = new NestJSCallbackHandler(gateway, options);
+    const nestHandler = new NestJSCallbackHandler(source, options);
 
     return async (body: any, res: any) => {
         return nestHandler.handle(body, res);

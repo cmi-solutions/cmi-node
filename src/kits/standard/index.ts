@@ -38,11 +38,11 @@ export { logger, configureLogger, resetLogger } from '@shared/logger';
 export type { LogLevel, LoggerConfig, LogSink } from '@shared/logger';
 
 // Framework adapters
-export { createExpressMiddleware, createCallbackHandler } from './adapters';
-export { createNextJsHandler, createNextJsAppRouterHandler, handleNextJsCallback } from './adapters';
-export { createFastifyHandler, registerFastifyCallback } from './adapters';
-export { createHonoHandler, registerHonoCallback } from './adapters';
-export { NestJSCallbackHandler, createNestJSHandler } from './adapters';
+export { createExpressMiddleware, createCallbackHandler } from '@shared/adapters';
+export { createNextJsHandler, createNextJsAppRouterHandler, handleNextJsCallback } from '@shared/adapters';
+export { createFastifyHandler, registerFastifyCallback } from '@shared/adapters';
+export { createHonoHandler, registerHonoCallback } from '@shared/adapters';
+export { NestJSCallbackHandler, createNestJSHandler } from '@shared/adapters';
 
 // =============================================================================
 // INTERNAL — not exported, to prevent misuse:
@@ -52,3 +52,9 @@ export { NestJSCallbackHandler, createNestJSHandler } from './adapters';
 // - ConfigValidator, PaymentValidator: validation logic
 // - field definitions (PHP_CLEANED_BILLING_FIELDS, ...)
 // =============================================================================
+export type { AnyCallbackSource, CallbackHandlerOf, CallbackMiddlewareFunction, CallbackOptionsOf, CallbackProcessor, CallbackResultOf, CallbackSource } from '@shared/callback/handler';
+// Named in this entry's declaration files: public so that code using them can name them too.
+export { CallbackHandlerCore } from '@shared/callback/handler';
+export type { CallbackAnswerOptions, CallbackOutcome } from '@shared/callback/handler';
+export type { AccountTypeValue } from '@shared/constants/accountType';
+export type { Language } from '@shared/constants/languages';

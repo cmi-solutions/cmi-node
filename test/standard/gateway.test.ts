@@ -27,7 +27,7 @@ import { CMIPaymentGateway } from '../../src/kits/standard/CMIPaymentGateway.js'
 import type { PaymentConfig } from '../../src/kits/standard/types/index.js';
 import { CallbackHandler } from '../../src/kits/standard/callback/CallbackHandler.js';
 import { SecretString } from '../../src/shared/security/secret-string.util.js';
-import { HashUtil } from '../../src/kits/standard/hash/hash.util.js';
+import { HashUtil } from '../../src/shared/hash/hash.util.js';
 import { timingSafeCompare } from '../../src/shared/security/index.js';
 import { FormatterUtil } from '../../src/kits/standard/utils/formatter.util.js';
 import { SanitizationUtil } from '../../src/kits/standard/utils/sanitization.util.js';
@@ -962,7 +962,7 @@ describe('Logger', () => {
 
 // --- Express Adapter ---
 
-import { createExpressMiddleware, createCallbackHandler } from '../../src/kits/standard/adapters/express.middleware.js';
+import { createExpressMiddleware, createCallbackHandler } from '../../src/shared/adapters/express.middleware.js';
 describe('Express Adapter', () => {
     let gateway: CMIPaymentGateway;
     beforeEach(() => { gateway = new CMIPaymentGateway(validConfig); });
@@ -1021,7 +1021,7 @@ describe('Express Adapter', () => {
 });
 
 // --- Next.js Adapter ---
-import { createNextJsHandler, handleNextJsCallback } from '../../src/kits/standard/adapters/nextjs.helper.js';
+import { createNextJsHandler, handleNextJsCallback } from '../../src/shared/adapters/nextjs.helper.js';
 
 describe('Next.js Adapter', () => {
     let gateway: CMIPaymentGateway;
@@ -1132,7 +1132,7 @@ describe('Next.js Adapter', () => {
 });
 
 // --- Fastify Adapter ---
-import { createFastifyHandler, registerFastifyCallback } from '../../src/kits/standard/adapters/fastify.helper.js';
+import { createFastifyHandler, registerFastifyCallback } from '../../src/shared/adapters/fastify.helper.js';
 
 describe('Fastify Adapter', () => {
     let gateway: CMIPaymentGateway;
@@ -1207,7 +1207,7 @@ describe('Fastify Adapter', () => {
 });
 
 // --- Hono Adapter ---
-import { createHonoHandler, registerHonoCallback } from '../../src/kits/standard/adapters/hono.helper.js';
+import { createHonoHandler, registerHonoCallback } from '../../src/shared/adapters/hono.helper.js';
 
 /** A Hono-like `c.req` around a real web Request (the methods the adapter uses). */
 function honoRequest(body: string, contentType: string) {
@@ -1321,7 +1321,7 @@ describe('Hono Adapter', () => {
 });
 
 // --- NestJS Adapter ---
-import { NestJSCallbackHandler, createNestJSHandler } from '../../src/kits/standard/adapters/nestjs.helper.js';
+import { NestJSCallbackHandler, createNestJSHandler } from '../../src/shared/adapters/nestjs.helper.js';
 
 describe('NestJS Adapter', () => {
     let gateway: CMIPaymentGateway;
